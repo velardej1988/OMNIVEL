@@ -1,0 +1,292 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>OMNIVEL 2026</title>
+<link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<script src="https://cdn.tailwindcss.com"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.8.2/jspdf.plugin.autotable.min.js"></script>
+<style>
+  :root{--pu:#6f2587;--pu2:#521b66;--or:#f28a00;--bg:#f4f1f7}
+  body{font-family:Montserrat,system-ui,sans-serif;background:var(--bg);color:#1f1626;padding-bottom:calc(84px + env(safe-area-inset-bottom))}
+  .chip{white-space:nowrap;border:1.5px solid #d9cde2;background:#fff;border-radius:999px;padding:.55rem 1rem;font-weight:600;font-size:.85rem;min-height:44px}
+  .chip.on{background:var(--pu);border-color:var(--pu);color:#fff}
+  .lvl.on{background:var(--or);border-color:var(--or);color:#1f1626}
+  .btn{min-height:48px;border-radius:12px;font-weight:700}
+  .step button{width:44px;height:44px;font-size:1.3rem;font-weight:700;background:#efe6f5;border-radius:10px}
+  #sheet{transition:transform .25s ease}
+  @media(max-width:1023px){#sheet{transform:translateY(100%)}#sheet.open{transform:translateY(0)}}
+  @media(min-width:1024px){body{padding-bottom:2rem}}
+  @media(prefers-reduced-motion:reduce){#sheet{transition:none}}
+  .scroll-x{overflow-x:auto;scrollbar-width:none}.scroll-x::-webkit-scrollbar{display:none}
+</style>
+</head>
+<body>
+
+<header class="sticky top-0 z-30 text-white" style="background:var(--pu);padding-top:env(safe-area-inset-top)">
+  <div class="max-w-6xl mx-auto px-4 pt-3 pb-3">
+    <div class="flex items-baseline justify-between">
+      <h1 class="text-xl font-extrabold tracking-tight">OMNIVEL <span style="color:var(--or)">2026</span></h1>
+      <span class="text-xs opacity-80">Lista vigente: septiembre 2026</span>
+    </div>
+    <div class="scroll-x flex gap-2 mt-3" id="levels" aria-label="Nivel de descuento"></div>
+    <input id="q" type="search" inputmode="search" autocomplete="off" placeholder="Buscar por nombre o código…"
+      class="w-full mt-3 rounded-xl px-4 text-base text-black" style="min-height:48px">
+  </div>
+</header>
+
+<div class="max-w-6xl mx-auto px-4 mt-4 lg:grid lg:grid-cols-[1fr_380px] lg:gap-6">
+  <main>
+    <div class="scroll-x flex gap-2 mb-4" id="cats"></div>
+    <p id="count" class="text-sm text-gray-600 mb-2"></p>
+    <div id="list" class="grid gap-3 sm:grid-cols-2"></div>
+  </main>
+
+  <aside id="sheet" class="fixed inset-x-0 bottom-0 z-40 bg-white rounded-t-3xl shadow-2xl flex flex-col lg:static lg:rounded-2xl lg:shadow lg:self-start lg:sticky lg:top-44 lg:max-h-[calc(100vh-12rem)]" style="max-height:88vh">
+    <div class="flex items-center justify-between px-5 pt-4 pb-2">
+      <h2 class="text-lg font-extrabold">Cotización</h2>
+      <div class="flex gap-2">
+        <button id="clear" class="text-sm font-semibold text-red-700 px-3" style="min-height:44px">Vaciar</button>
+        <button id="close" class="lg:hidden text-sm font-semibold px-3 rounded-lg bg-gray-100" style="min-height:44px">Cerrar</button>
+      </div>
+    </div>
+    <p class="px-5 text-xs text-gray-500" id="lvlTxt"></p>
+    <div id="cart" class="px-5 py-2 overflow-y-auto flex-1 divide-y"></div>
+    <div class="px-5 pt-3 pb-5 border-t" style="padding-bottom:calc(1.25rem + env(safe-area-inset-bottom))">
+      <input id="client" placeholder="Nombre del cliente (opcional)" class="w-full border rounded-xl px-4 mb-3" style="min-height:44px">
+      <div class="flex justify-between text-sm text-gray-600"><span>Puntos</span><b id="pts">0</b></div>
+      <div class="flex justify-between items-baseline mt-1"><span class="font-semibold">Total a cancelar</span><b id="total" class="text-2xl" style="color:var(--pu)">Bs 0,00</b></div>
+      <button id="pdf" class="btn w-full mt-3 text-white" style="background:var(--pu)">Descargar cotización en PDF</button>
+    </div>
+  </aside>
+</div>
+
+<!-- Barra inferior móvil -->
+<button id="bar" class="lg:hidden fixed inset-x-3 z-30 flex items-center justify-between text-white rounded-2xl px-5 shadow-xl"
+  style="background:var(--pu2);min-height:60px;bottom:calc(12px + env(safe-area-inset-bottom))">
+  <span class="font-semibold"><span id="barN">0</span> producto(s)</span>
+  <span class="font-extrabold text-lg" id="barT">Bs 0,00</span>
+  <span class="text-sm font-bold px-3 py-2 rounded-lg" style="background:var(--or);color:#1f1626">Ver</span>
+</button>
+
+<script>
+/* =====================================================================
+   DATOS — PEGA AQUÍ TUS PRODUCTOS
+   P(categoria, `codigo|nombre|puntos|precio sugerido` una por línea)
+   G(categoria, puntos, precio, nombreBase, "codigo:tono, codigo:tono")  -> para tonos/colores
+   Categorías: nut, facial, cuerpo, maq, cabello
+   Los precios -25/-30/-35/-40% se calculan solos desde el precio sugerido.
+   ===================================================================== */
+const PRODUCTS=[];
+const P=(cat,txt)=>txt.trim().split('\n').forEach(l=>{const[c,n,pts,p]=l.split('|');PRODUCTS.push({c:c.trim(),n:n.trim(),pts:+pts,p:+p,cat})});
+const G=(cat,pts,p,name,list)=>list.split(',').forEach(s=>{const[c,t]=s.split(':');PRODUCTS.push({c:c.trim(),n:name+' '+t.trim(),pts,p,cat})});
+
+P('nut',`
+2603201|POWER MAKER EVOLUCION|110|680
+2350430|OMNIPLUS FRUTAS EVOLUCION 30 SACH 600 ML|87|600
+2350401|OMNIPLUS NARANJA EVOLUCION|87|600
+4250204|ALOE BETA PIÑA EVOLUCION 960 ML|26|225
+2023500|MAGNUS CAJA CON 30 SOBRES|51|390
+4850500|EGO FRUTAS DEL BOSQUE EVOLUCION LATA 355 ML|27|285
+1260600|EGO PLANT EVOLUCION BOTELLA 200 ML|5|46
+1409621|FEM EVOLUCIÓN CAJA|56|470
+2505711|OPTIMUS EVOLUCION CAJA C/30 SOBRES|64|480
+6305929|ONE C MIX EVOLUCION|46|380
+1502208|FIBER N PLUS EVOLUCION|70|630
+4160400|AGUA BLU SUPREME 600 ML|2|17
+4250604|ALOE BETA PIÑA EVOLUCION BOTELLA 200 ML|5|46
+3905934|AQTUA EVOLUCIÓN CAJA 150 G|118|694
+5105932|CAFEZZINO EVOLUCION|52|510
+4404710|DOLCE VITA EVOLUCIÓN CAJA|70|535
+4650609|EGO 10 EVOLUCION BOTELLA 200 ML|5|46
+4903204|EGO LIFE EVOLUCIÓN CAJA|33|390
+1675700|ESTOP PLUS SUPREME CAJA C30 SOBRES 450G|102|840
+8453000|FLU-Y BOTE 60 CAPSULAS|44|255
+1729752|HOMO PLUS CAJA CON 30 SACHETS 180 G|55|455
+1850610|KOLINA EVOLUCION BOTELLA 200 ML|5|46
+3659152|OML IQU LATA 12 OZ|42|355
+3659295|OML IQU LATA INDIVIDUAL|7|60
+6724761|PROBIOTIC EVOLUCIÓN CAJA|66|480
+3875700|OMNILIFE UZO SUPREME CAJA CON 30 SACHETS|166|1000
+5025516|OMNILIFE VKIDS DOYPACK 400 G|71|690
+6571959|OMNIOST CAJA 30 SOBRES 450 GRS|57|560
+5827415|OMNIVIU SUPREME CAJA CON 30 SACHETS 150 G|59|535
+3000730|STARBIEN EVOLUCION CAJA C 30 SOBRES 615 GRS|53|460
+3178516|SUPER MIX SUPREME VAINILLA CAJA 510|76|700
+3304732|TMGN COFFEE CAJA EVOLUCION|39|390
+3505605|TEATINO LIMON EVOLUCION CAJA/30 SACH 225 G|63|445
+3705934|UNDU EVOLUCION|107|630
+`);
+P('facial',`
+9501212|MICRO-EXFOLIANTE FACIAL|32|250
+9519035|ESPUMA LIMPIADORA FACIAL|34|235
+9501206|CREMA LIMPIADORA FACIAL|36|240
+9501218|DESMAQUILLANTE PARA OJOS|26|230
+9501191|MASCARILLA FACIAL|38|285
+9501187|SYSTEM SPOT-SPECIALIST DERMOLIMPIADOR FACIAL|31|225
+9501189|SYSTEM SPOT-SPECIALIST SUERO PERFECCIONADOR|31|255
+9501188|SYSTEM SPOT-SPECIALIST GEL LOCALIZADO|24|195
+5705957|SYSTEM S-SPECIALIST|59|525
+9501197|SYSTEM LUMINOUS-SPECIALIST GEL ANTI-MANCHAS|53|425
+9501201|SYSTEM LUMINOUS-SPECIALIST ESPUMA DE LIMPIEZA FACIAL|37|250
+9501200|SYSTEM LUMINOUS-SPECIALIST CREMA PARA MANOS CUELLO Y ESCOTE|45|380
+5705956|SYSTEM T-SPECIALIST|71|630
+9501178|SYSTEM TIME-SPECIALIST CREMA DE DIA FPS30|73|440
+9501179|SYSTEM TIME-SPECIALIST SUERO DE NOCHE|73|540
+9501174|SYSTEM TIME-SPECIALIST CREMA PARA CONTORNO DE OJOS|47|300
+9501145|SUERO FACIAL DE HIDRATACIÓN PROFUNDA C/ALOE VERA|40|305
+9501157|SUERO CONTORNO DE OJOS HIDRATACIÓN PROFUNDA C/ALOE VERA|21|165
+9501171|CREMA HIDRATANTE DE DÍA FPS20|42|385
+9501170|CREMA HIDRATANTE DE NOCHE|42|385
+9501203|TÓNICO HIDRATANTE|51|440
+9501214|PROTECTOR SOLAR FACIAL FPS 50+|34|290
+`);
+P('cuerpo',`
+9501207|CREMA CORPORAL PARA PIEL DE NARANJA|59|320
+9501186|GEL-CREMA PARA ESTRIAS|50|350
+9501215|PROTECTOR SOLAR CORPORAL FPS 50+|48|460
+9501141|CREMA DE MANOS ANTIBACTERIAL VAINILLA|6|47
+9501140|CREMA DE MANOS ANTIBACTERIAL MANZANA-PERA|6|47
+9501142|CREMA DE MANOS ANTIBACTERIAL SANDÍA-MELÓN|6|47
+9501146|OMNIPLUS GEL PREMIUM|28|260
+9501209|BÁLSAMO LABIAL OMNIPLUS FPS 15|30|220
+8916010|LOCIÓN CORPORAL COCO VAINILLA|27|195
+8916007|CREMA MANOS COCO VAINILLA|8|71
+8916015|JABÓN CORPORAL FRUTOS ROJOS|23|175
+8916012|LOCIÓN CORPORAL FRUTOS ROJOS|27|195
+8916009|CREMA MANOS FRUTOS ROJOS|8|71
+`);
+G('maq',51,415,'MAQUILLAJE LIQ UP+ FPS15 40g','9508037:L FAIR,9508038:L SAND,9508039:S HONEY,9508040:NAT BEIGE,9508041:W BEIGE,9508042:C NATURAL,9508043:SUN BEIGE,9508044:CARAMEL');
+G('maq',42,385,'MAQUILLAJE COMPACTO 2 EN 1','9511029:FAIR,9511030:LIGHT SAND,9511031:SOFT HONEY,9511032:NATURAL BEIGE,9511033:WARM BEIGE,9511034:CREAMY NATURAL,9511035:SUN BEIGE,9511036:CARAMEL');
+G('maq',25,220,'CORRECTOR LÍQUIDO','9501161:FAIR,9501162:LIGHT,9501163:MEDIUM,9501164:DEEP');
+G('maq',21,140,'POLVO ILUMINADOR','8901101:DESERT SUNSET,8901102:DESERT ROSE,8901103:DESERT SAND');
+G('maq',25,180,'RUBOR COMPACTO','9509016:PEACH,9509015:APRICOT,9509017:PLUM');
+G('maq',73,455,'PALETA DE SOMBRAS','9514099:MARRONES 2023,9514100:ROSAS 2023');
+G('maq',26,180,'LÁPIZ DELINEADOR DE OJOS','9505068:NEGRO,9505070:CAFÉ');
+G('maq',19,155,'LÁPIZ DELINEADOR PARA LABIOS','9505072:CASCADA,9505073:LAGO');
+G('maq',19,120,'LÁPIZ PARA CEJAS','8905002:UNIVERSAL,8905003:BROWN');
+G('maq',24,195,'LABIAL HIDRATANTE FPS15','9517524:HOT PINK,9517525:LIGHT PINK,9517526:SAND NUDE,9517527:ROSE NUDE,9517528:FLAME CORAL,9517529:SWEET CORAL,9517530:SEYTÚ RED,9517531:FLASH RED,9517532:CANDY RED,9517533:ICON VIOLET');
+G('maq',36,290,'LABIAL LÍQUIDO MATE','9517063:WIFEY,9517064:THIRTIES,9517065:90´S BABY,9517541:SAMBURU,9517540:NAIROBI,9517536:KALAHARI,9517537:MASAI,9517538:SAHARA');
+G('maq',31,280,'BRILLO LABIAL','9517548:DIAMANTE,9517518:ÓPALO,9517519:ÁMBAR,9517520:TOPAZ,9517521:ÁGATA,9517523:RUBÍ,9517522:ZAFIRO');
+P('maq',`
+8911501|POLVO TRASLÚCIDO|35|255
+9506013|DELINEADOR PARA OJOS PENLINER|24|185
+9506014|DELINEADOR LÍQUIDO PARA OJOS|26|200
+9512023|MÁSCARA PARA PESTAÑAS|32|220
+9506015|SET DELINEADOR COMPACTO PARA CEJAS|45|345
+9522077|SET DE BROCHAS PARA ROSTRO|43|415
+9522078|SET DE BROCHAS PARA OJOS Y LABIOS|41|405
+9705036|ESPONJA PARA MAQUILLAJE|16|107
+9522075|BROCHA PARA BASE DE MAQUILLAJE|17|140
+9705094|SACAPUNTAS SEYTÚ|6|51
+`);
+P('cabello',`
+9504041|SHAMPOO DE CUIDADO ESPECIAL PARA CABELLO DÉBIL|29|200
+9504042|SHAMPOO COLOR PROTECT|29|215
+9501230|GEL FIJADOR PARA EL CABELLO|14|140
+9501266|SHAMPOO CON EXTRACTOS HERBALES|22|155
+9501267|ACONDICIONADOR CON EXTRACTOS HERBALES|22|155
+9504024|SYSTEM HAIR-SPECIALIST SHAMPOO FORTIFICANTE|51|320
+9501181|SYSTEM HAIR-SPECIALIST LOCIÓN CAPILAR FORTIFICANTE|64|440
+6105921|SYSTEM H-SPECIALIST|99|890
+9504044|COMPLEJO MULTIVITAMÍNICO CAPILAR|51|425
+9501154|MASCARILLA REPARADORA CAPILAR|29|260
+`);
+G('cabello',29,230,'TINTE PERMANENTE','9518039:CASTAÑO OSCURO,9518040:CASTAÑO CLARO,9518041:NEGRO NATURAL,9518046:RUBIO EXTRA CLARO,9518048:RUBIO CLARO,9518047:MOKA,9518043:ROJO');
+
+/* ======================= LÓGICA ======================= */
+const LEVELS=[{d:0,l:'Precio público'},{d:25,l:'-25%'},{d:30,l:'-30%'},{d:35,l:'-35%'},{d:40,l:'-40%'}];
+const CATS=[['all','Todos'],['nut','Nutrición'],['facial','Facial'],['cuerpo','Cuerpo'],['maq','Maquillaje'],['cabello','Cabello']];
+// La lista oficial equivale a: precio sugerido × (111 − descuento) / 111 (impuestos incluidos).
+const price=(p,d)=>d?Math.round(p*100*(111-d)/111)/100:p;
+const fmt=n=>'Bs '+n.toFixed(2).replace('.',',').replace(/\B(?=(\d{3})+(?!\d))/g,'.');
+const $=id=>document.getElementById(id);
+const norm=s=>s.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();
+let st={d:0,cat:'all',q:'',cart:{}};
+try{const s=JSON.parse(localStorage.getItem('omnivel26'));if(s){st.d=s.d||0;st.cart=s.cart||{}}}catch(e){}
+const save=()=>{try{localStorage.setItem('omnivel26',JSON.stringify({d:st.d,cart:st.cart}))}catch(e){}};
+const byCode=Object.fromEntries(PRODUCTS.map(p=>[p.c,p]));
+Object.keys(st.cart).forEach(c=>{if(!byCode[c])delete st.cart[c]});
+
+function renderChips(){
+  $('levels').innerHTML=LEVELS.map(l=>`<button class="chip lvl ${st.d===l.d?'on':''}" data-d="${l.d}">${l.l}</button>`).join('');
+  $('cats').innerHTML=CATS.map(c=>`<button class="chip ${st.cat===c[0]?'on':''}" data-c="${c[0]}">${c[1]}</button>`).join('');
+}
+function ctl(code){
+  const q=st.cart[code];
+  return q?`<div class="step flex items-center gap-2"><button data-m="${code}" aria-label="Quitar uno">−</button><input data-q="${code}" type="number" inputmode="numeric" min="1" value="${q}" class="w-14 text-center font-bold border rounded-lg" style="height:44px"><button data-a="${code}" aria-label="Agregar uno">+</button></div>`
+    :`<button data-a="${code}" class="btn px-5 text-white" style="background:var(--pu)">Agregar</button>`;
+}
+function renderList(){
+  const q=norm(st.q.trim());
+  const rows=PRODUCTS.filter(p=>(st.cat==='all'||p.cat===st.cat)&&(!q||norm(p.n).includes(q)||p.c.includes(q)));
+  $('count').textContent=rows.length+' producto(s)';
+  $('list').innerHTML=rows.length?rows.map(p=>{
+    const f=price(p.p,st.d);
+    return `<article class="bg-white rounded-2xl p-4 shadow-sm flex flex-col gap-3">
+      <div><h3 class="font-bold leading-snug">${p.n}</h3><p class="text-xs text-gray-500 mt-1">Cód. ${p.c} · ${p.pts} pts</p></div>
+      <div class="flex items-end justify-between gap-3">
+        <div>${st.d?`<p class="text-xs text-gray-500">Sugerido <s>${fmt(p.p)}</s></p>`:'<p class="text-xs text-gray-500">Precio sugerido</p>'}
+        <p class="text-xl font-extrabold" style="color:var(--pu)">${fmt(f)}</p></div>
+        <div id="c-${p.c}">${ctl(p.c)}</div></div></article>`}).join('')
+    :'<p class="text-gray-600 py-10 text-center sm:col-span-2">No hay resultados. Prueba con otra palabra o con el código.</p>';
+}
+function totals(){let t=0,pts=0,n=0;for(const c in st.cart){const p=byCode[c],q=st.cart[c];t+=Math.round(price(p.p,st.d)*100)*q;pts+=p.pts*q;n++}return{t:t/100,pts,n}}
+function renderCart(){
+  const lv=LEVELS.find(l=>l.d===st.d);
+  $('lvlTxt').textContent='Nivel aplicado: '+lv.l;
+  const codes=Object.keys(st.cart);
+  $('cart').innerHTML=codes.length?codes.map(c=>{const p=byCode[c],q=st.cart[c],u=price(p.p,st.d);
+    return `<div class="py-3"><div class="flex justify-between gap-3"><p class="text-sm font-semibold leading-snug">${p.n}</p>
+      <button data-r="${c}" class="text-red-700 text-sm font-semibold" style="min-height:44px;min-width:44px" aria-label="Eliminar">Quitar</button></div>
+      <div class="flex items-center justify-between mt-1"><div class="step flex items-center gap-2"><button data-m="${c}" aria-label="Quitar uno">−</button><span class="w-8 text-center font-bold">${q}</span><button data-a="${c}" aria-label="Agregar uno">+</button></div>
+      <div class="text-right"><p class="text-xs text-gray-500">${fmt(u)} c/u</p><p class="font-bold">${fmt(Math.round(u*100)*q/100)}</p></div></div></div>`}).join('')
+    :'<p class="text-sm text-gray-500 py-8 text-center">Tu cotización está vacía. Agrega productos del catálogo.</p>';
+  const T=totals();
+  $('total').textContent=fmt(T.t);$('barT').textContent=fmt(T.t);$('barN').textContent=T.n;$('pts').textContent=T.pts;
+}
+function refresh(){renderList();renderCart();save()}
+function setQty(c,q){q=Math.max(0,Math.floor(+q)||0);if(q)st.cart[c]=Math.min(q,9999);else delete st.cart[c];
+  const el=$('c-'+c);if(el)el.innerHTML=ctl(c);renderCart();save()}
+
+document.addEventListener('click',e=>{
+  const t=e.target.closest('[data-d],[data-c],[data-a],[data-m],[data-r]');if(!t)return;
+  const D=t.dataset;
+  if(D.d!==undefined){st.d=+D.d;renderChips();refresh()}
+  else if(D.c!==undefined){st.cat=D.c;renderChips();renderList()}
+  else if(D.a)setQty(D.a,(st.cart[D.a]||0)+1);
+  else if(D.m)setQty(D.m,(st.cart[D.m]||0)-1);
+  else if(D.r)setQty(D.r,0);
+});
+document.addEventListener('change',e=>{if(e.target.dataset.q)setQty(e.target.dataset.q,e.target.value)});
+$('q').addEventListener('input',e=>{st.q=e.target.value;renderList()});
+$('bar').onclick=()=>$('sheet').classList.add('open');
+$('close').onclick=()=>$('sheet').classList.remove('open');
+$('clear').onclick=()=>{if(Object.keys(st.cart).length&&confirm('¿Vaciar toda la cotización?')){st.cart={};refresh()}};
+
+$('pdf').onclick=()=>{
+  const codes=Object.keys(st.cart);
+  if(!codes.length){alert('Agrega al menos un producto para generar el PDF.');return}
+  const {jsPDF}=window.jspdf,doc=new jsPDF(),lv=LEVELS.find(l=>l.d===st.d),T=totals();
+  const date=new Date().toLocaleDateString('es-BO',{day:'2-digit',month:'long',year:'numeric'});
+  doc.setFillColor(111,37,135);doc.rect(0,0,210,30,'F');
+  doc.setTextColor(255);doc.setFont('helvetica','bold');doc.setFontSize(17);doc.text('OMNIVEL 2026 - Resumen de Cotización',14,19);
+  doc.setTextColor(40);doc.setFontSize(10);doc.setFont('helvetica','normal');
+  doc.text('Fecha: '+date,14,40);doc.text('Nivel de descuento: '+lv.l,14,46);
+  const cl=$('client').value.trim();if(cl)doc.text('Cliente: '+cl,14,52);
+  doc.autoTable({startY:58,head:[['Cant.','Producto','P. unitario','Subtotal']],
+    body:codes.map(c=>{const p=byCode[c],q=st.cart[c],u=price(p.p,st.d);return[q,p.n+'\n'+p.c,fmt(u),fmt(Math.round(u*100)*q/100)]}),
+    foot:[['','Total ('+T.pts+' pts)','',fmt(T.t)]],
+    headStyles:{fillColor:[111,37,135]},footStyles:{fillColor:[242,138,0],textColor:20,fontStyle:'bold'},
+    columnStyles:{0:{halign:'center',cellWidth:16},2:{halign:'right',cellWidth:32},3:{halign:'right',cellWidth:34}},styles:{fontSize:9}});
+  doc.setFontSize(8);doc.setTextColor(110);
+  doc.text('Precios con impuestos incluidos. Cotización referencial sujeta a cambios sin previo aviso y a disponibilidad en CEDIS.',14,doc.lastAutoTable.finalY+10);
+  doc.save('Cotizacion_OMNIVEL_2026.pdf');
+};
+
+renderChips();refresh();
+</script>
+</body>
+</html>
